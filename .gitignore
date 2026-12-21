@@ -1,0 +1,19 @@
+# build output
+build/
+.gradle/
+out/
+# IDE
+.idea/
+*.iml
+*.iws
+# embedded DB files
+*.mv.db
+*.trace.db
+# secrets and local data
+.env
+.env.*
+*.env
+/data/
+/photos/
+# Claude Code local settings
+.claude/settings.local.json
