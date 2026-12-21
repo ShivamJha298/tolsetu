@@ -3,3 +3,16 @@ spring:
     name: edge-agent
   main:
     web-application-type: none
+
+tolsetu:
+  edge:
+    stability:
+      # PLACEHOLDER values: the indicator's update rate and weight resolution are unknown.
+      # Tune them from real raw frames in Phase 4.
+      empty-threshold-kg: 500
+      tolerance-kg: 20
+      settle-duration: 3s
+      return-to-empty-duration: 5s
+      dropout-grace: 500ms
+      stale-timeout: 5s
+      max-weight-kg: 200000
