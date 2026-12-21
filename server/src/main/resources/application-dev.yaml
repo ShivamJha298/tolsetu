@@ -1,0 +1,8 @@
+# Dev profile: native PostgreSQL 18 on localhost.
+# Activate with spring.profiles.active=dev (IntelliJ "Active profiles", or SPRING_PROFILES_ACTIVE=dev).
+# The password comes only from the TOLSETU_DB_PASSWORD environment variable; never hardcode it.
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/tolsetu
+    username: tolsetu
+    password: ${TOLSETU_DB_PASSWORD}
