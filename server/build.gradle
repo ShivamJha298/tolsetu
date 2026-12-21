@@ -26,7 +26,6 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 	implementation 'org.flywaydb:flyway-database-postgresql'
 	developmentOnly 'org.springframework.boot:spring-boot-devtools'
-	developmentOnly 'org.springframework.boot:spring-boot-docker-compose'
 	runtimeOnly 'org.postgresql:postgresql'
 	testImplementation 'org.springframework.boot:spring-boot-starter-actuator-test'
 	testImplementation 'org.springframework.boot:spring-boot-starter-data-jpa-test'
@@ -42,4 +41,10 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	// PostgreSQL 18 rejects the legacy default zone name Asia/Calcutta sent by the JDBC driver
+	jvmArgs '-Duser.timezone=UTC'
+}
+
+tasks.named('bootRun') {
+	jvmArgs '-Duser.timezone=UTC'
 }
