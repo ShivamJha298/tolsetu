@@ -1,3 +1,5 @@
 spring:
   application:
     name: edge-agent
+  main:
+    web-application-type: none
