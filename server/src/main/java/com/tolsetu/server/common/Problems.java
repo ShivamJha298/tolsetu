@@ -5,6 +5,7 @@ import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
@@ -26,7 +27,16 @@ public final class Problems {
 		ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
 		problem.setType(URI.create(TYPE_PREFIX + slug));
 		problem.setTitle(title);
+		withRequestId(problem);
 		return problem;
+	}
+
+	/** Adds the current request id (from the logging MDC), so a caller can quote it when reporting a problem. */
+	public static void withRequestId(ProblemDetail problem) {
+		String id = MDC.get(RequestIdFilter.MDC_KEY);
+		if (id != null) {
+			problem.setProperty("requestId", id);
+		}
 	}
 
 	/** True for the generic type Spring gives to the problems it builds itself (null, or {@code about:blank}). */

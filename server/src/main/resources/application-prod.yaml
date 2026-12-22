@@ -1,0 +1,6 @@
+# Production switches. Only logging is defined here: the production datasource and deployment settings come with the
+# deploy phase. One JSON object per log line (ECS format); the MDC, including requestId, is part of every line.
+logging:
+  structured:
+    format:
+      console: ecs

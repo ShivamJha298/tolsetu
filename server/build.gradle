@@ -2,6 +2,8 @@ plugins {
 	id 'java'
 	id 'org.springframework.boot' version '4.2.0'
 	id 'io.spring.dependency-management' version '1.1.7'
+	id 'jacoco'
+	id 'com.diffplug.spotless' version '8.12.0'
 }
 
 group = 'com.tolsetu'
@@ -36,6 +38,7 @@ dependencies {
 	testImplementation 'org.springframework.boot:spring-boot-testcontainers'
 	testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
 	testImplementation 'org.testcontainers:testcontainers-postgresql'
+	testImplementation 'com.tngtech.archunit:archunit:1.5.1'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
@@ -47,4 +50,97 @@ tasks.named('test') {
 
 tasks.named('bootRun') {
 	jvmArgs '-Duser.timezone=UTC'
+}
+
+spotless {
+	lineEndings = com.diffplug.spotless.LineEnding.UNIX
+	java {
+		target 'src/**/*.java'
+		trimTrailingWhitespace()
+		endWithNewline()
+		removeUnusedImports()
+	}
+	format 'gradleFiles', {
+		target '*.gradle'
+		trimTrailingWhitespace()
+		endWithNewline()
+		leadingSpacesToTabs(4)
+	}
+	format 'yamlAndJson', {
+		target 'src/**/*.yaml', 'src/**/*.yml', 'src/**/*.json'
+		trimTrailingWhitespace()
+		endWithNewline()
+		leadingTabsToSpaces(2)
+	}
+}
+
+jacoco {
+	toolVersion = '0.8.16'
+}
+
+tasks.named('test') {
+	finalizedBy 'jacocoTestReport'
+}
+
+tasks.named('jacocoTestReport') {
+	dependsOn 'test'
+	reports {
+		xml.required = true
+		html.required = true
+	}
+}
+
+// minimums = measured coverage minus 2 points, rounded down (measured 2026-12-23: server 90.2% instructions and 80.0% branches, edge 98.8% and 99.0%); no exclusions on purpose
+tasks.named('jacocoTestCoverageVerification') {
+	dependsOn 'test'
+	violationRules {
+		rule {
+			limit {
+				counter = 'INSTRUCTION'
+				value = 'COVEREDRATIO'
+				minimum = 0.88
+			}
+		}
+		rule {
+			limit {
+				counter = 'BRANCH'
+				value = 'COVEREDRATIO'
+				minimum = 0.78
+			}
+		}
+	}
+}
+
+tasks.named('check') {
+	dependsOn 'jacocoTestCoverageVerification'
+}
+
+// Logback initialises once per JVM, so the prod JSON log format can only be tested in a JVM of its own.
+tasks.named('test') {
+	exclude '**/ProdLoggingTest*'
+}
+
+tasks.register('prodLoggingTest', Test) {
+	group = 'verification'
+	description = 'Runs the prod-profile logging test in a separate JVM.'
+	testClassesDirs = sourceSets.test.output.classesDirs
+	classpath = sourceSets.test.runtimeClasspath
+	useJUnitPlatform()
+	include '**/ProdLoggingTest*'
+	jvmArgs '-Duser.timezone=UTC'
+	shouldRunAfter tasks.named('test')
+}
+
+tasks.named('jacocoTestReport') {
+	dependsOn 'prodLoggingTest'
+	executionData.from(layout.buildDirectory.file('jacoco/prodLoggingTest.exec'))
+}
+
+tasks.named('jacocoTestCoverageVerification') {
+	dependsOn 'prodLoggingTest'
+	executionData.from(layout.buildDirectory.file('jacoco/prodLoggingTest.exec'))
+}
+
+tasks.named('check') {
+	dependsOn 'prodLoggingTest'
 }

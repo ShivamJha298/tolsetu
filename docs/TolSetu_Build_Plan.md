@@ -8,7 +8,7 @@ Java 25, Spring Boot 4.2.0, Gradle, PostgreSQL. Version facts checked on 15 Dec 
 
 **Assumed, please correct:**
 - One weighbridge now, more possible later.
-- Hosted server, with a Windows PC in the operator cabin.
+- Single site: the server and the edge agent run on the same Windows PC in the operator cabin. Hosting is dropped from v1 (docs/adr/0002-single-site-local-deployment.md).
 - Indicator model and frame format are unknown.
 - The indicator is read only. Nothing is written to it.
 
@@ -147,7 +147,7 @@ If you already have TolSetu code in IntelliJ, do not overwrite it. Generate into
 | 4. Real hardware | jSerialComm adapter, parser for your indicator | Readings match the indicator display; bad-frame and unplug tests pass |
 | 5. Camera and ANPR | Snapshot, plate recognition, manual override | Accuracy measured on your own truck photos |
 | 6. UI and security | SSE screen, login, roles, reports | Operator completes a full two-pass weighing |
-| 7. Deploy | Hosting, backups, monitoring, Windows service | Restore from backup has been tried |
+| 7. Deploy | Backups, monitoring, Windows service (hosting dropped from v1, see ADR 0002) | Restore from backup has been tried |
 
 Phase 4 can move earlier once you have raw frames.
 

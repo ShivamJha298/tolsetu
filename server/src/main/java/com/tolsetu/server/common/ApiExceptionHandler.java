@@ -100,6 +100,9 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 			if (Problems.isDefaultType(problem)) {
 				problem.setType(java.net.URI.create(Problems.TYPE_PREFIX + slugFor(statusCode)));
 			}
+			if (problem.getProperties() == null || !problem.getProperties().containsKey("requestId")) {
+				Problems.withRequestId(problem);
+			}
 			if (problem.getInstance() == null && request instanceof ServletWebRequest servlet) {
 				problem.setInstance(java.net.URI.create(servlet.getRequest().getRequestURI()));
 			}
