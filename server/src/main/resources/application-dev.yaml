@@ -6,3 +6,10 @@ spring:
     url: jdbc:postgresql://localhost:5432/tolsetu
     username: tolsetu
     password: ${TOLSETU_DB_PASSWORD}
+
+tolsetu:
+  dev:
+    # Optional: the hash of this key is stored for the dev weighbridge so the edge agent or Postman can call the API.
+    # At least 32 characters. Never commit a real value; set it in the environment.
+    edge-key: ${TOLSETU_DEV_EDGE_KEY:}
+    weighbridge-code: ${TOLSETU_DEV_WEIGHBRIDGE_CODE:WB1}

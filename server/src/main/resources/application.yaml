@@ -11,6 +11,22 @@ spring:
           time_zone: UTC
   flyway:
     enabled: true
+  jackson:
+    mapper:
+      # a weight must be an integer JSON number: no "12000" strings
+      allow-coercion-of-scalars: false
+    deserialization:
+      # and 12000.9 must be an error, not silently 12000
+      accept-float-as-int: false
+
+tolsetu:
+  api:
+    max-body-bytes: 8192
+  security:
+    users:
+      # Interim logins until Phase 6. Passwords come only from the environment; a blank password means no such user.
+      operator-password: ${TOLSETU_OPERATOR_PASSWORD:}
+      admin-password: ${TOLSETU_ADMIN_PASSWORD:}
 
 management:
   endpoints:

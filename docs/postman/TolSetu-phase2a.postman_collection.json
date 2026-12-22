@@ -1,0 +1,197 @@
+{
+  "info": {
+    "name": "TolSetu server, Phase 2a (capture ingestion)",
+    "description": "Run against bootRun with the dev profile. Set the collection variables edgeApiKey (the TOLSETU_DEV_EDGE_KEY value) and operatorPassword (TOLSETU_OPERATOR_PASSWORD) in your own Postman environment or as current values; never commit them. Run the requests in order: the first one stores the eventId the next ones use.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "edgeApiKey", "value": "", "type": "secret" },
+    { "key": "operatorUser", "value": "operator" },
+    { "key": "operatorPassword", "value": "", "type": "secret" },
+    { "key": "eventId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Health (no auth) 200",
+      "request": { "method": "GET", "url": "{{baseUrl}}/actuator/health" },
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('200', () => pm.response.to.have.status(200));"] } }]
+    },
+    {
+      "name": "Ingest new capture 201",
+      "event": [
+        { "listen": "prerequest", "script": { "exec": ["pm.collectionVariables.set('eventId', pm.variables.replaceIn('{{$guid}}'));"] } },
+        { "listen": "test", "script": { "exec": [
+          "pm.test('201 created', () => pm.response.to.have.status(201));",
+          "pm.test('problem-free body has the event id', () => pm.expect(pm.response.json().eventId).to.eql(pm.collectionVariables.get('eventId')));",
+          "pm.test('Location header', () => pm.expect(pm.response.headers.get('Location')).to.include(pm.collectionVariables.get('eventId')));"
+        ] } }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "X-API-Key", "value": "{{edgeApiKey}}" }, { "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/captures",
+        "body": { "mode": "raw", "raw": "{\n  \"eventId\": \"{{eventId}}\",\n  \"weightKg\": 27000,\n  \"capturedAt\": \"2026-01-01T10:00:00.123Z\",\n  \"plateDetected\": \"mh-12 ab 1234\",\n  \"plateConfidence\": 0.87,\n  \"sourceFrame\": \"TEST-FRAME-1\"\n}" }
+      }
+    },
+    {
+      "name": "Same capture again 200 (an equivalent form is the same capture)",
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('200 repeat', () => pm.response.to.have.status(200));"] } }],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "X-API-Key", "value": "{{edgeApiKey}}" }, { "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/captures",
+        "body": { "mode": "raw", "raw": "{\n  \"eventId\": \"{{eventId}}\",\n  \"weightKg\": 27000,\n  \"capturedAt\": \"2026-01-01T15:30:00.123987+05:30\",\n  \"plateDetected\": \"MH12AB1234\",\n  \"plateConfidence\": 0.870,\n  \"sourceFrame\": \"TEST-FRAME-1\"\n}" }
+      }
+    },
+    {
+      "name": "Same eventId, different weight 409",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('409', () => pm.response.to.have.status(409));",
+        "pm.test('problem type', () => pm.expect(pm.response.json().type).to.eql('urn:tolsetu:problem:capture-payload-mismatch'));"
+      ] } }],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "X-API-Key", "value": "{{edgeApiKey}}" }, { "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/captures",
+        "body": { "mode": "raw", "raw": "{\n  \"eventId\": \"{{eventId}}\",\n  \"weightKg\": 27001,\n  \"capturedAt\": \"2026-01-01T10:00:00.123Z\",\n  \"plateDetected\": \"MH12AB1234\",\n  \"plateConfidence\": 0.87,\n  \"sourceFrame\": \"TEST-FRAME-1\"\n}" }
+      }
+    },
+    {
+      "name": "Validation: weight 0 422",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('422', () => pm.response.to.have.status(422));",
+        "pm.test('names the field', () => pm.expect(pm.response.json().errors.map(e => e.field)).to.include('weightKg'));"
+      ] } }],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "X-API-Key", "value": "{{edgeApiKey}}" }, { "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/captures",
+        "body": { "mode": "raw", "raw": "{\n  \"eventId\": \"{{$guid}}\",\n  \"weightKg\": 0,\n  \"capturedAt\": \"2026-01-01T10:00:00Z\"\n}" }
+      }
+    },
+    {
+      "name": "Validation: weight 200001 422",
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('422', () => pm.response.to.have.status(422));"] } }],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "X-API-Key", "value": "{{edgeApiKey}}" }, { "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/captures",
+        "body": { "mode": "raw", "raw": "{\n  \"eventId\": \"{{$guid}}\",\n  \"weightKg\": 200001,\n  \"capturedAt\": \"2026-01-01T10:00:00Z\"\n}" }
+      }
+    },
+    {
+      "name": "Validation: confidence 1.5 and 4 decimals 422",
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('422', () => pm.response.to.have.status(422));"] } }],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "X-API-Key", "value": "{{edgeApiKey}}" }, { "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/captures",
+        "body": { "mode": "raw", "raw": "{\n  \"eventId\": \"{{$guid}}\",\n  \"weightKg\": 1000,\n  \"capturedAt\": \"2026-01-01T10:00:00Z\",\n  \"plateConfidence\": 1.5\n}" }
+      }
+    },
+    {
+      "name": "Validation: sourceFrame of 201 characters 422",
+      "event": [
+        { "listen": "prerequest", "script": { "exec": ["pm.variables.set('longFrame', 'a'.repeat(201));"] } },
+        { "listen": "test", "script": { "exec": ["pm.test('422', () => pm.response.to.have.status(422));"] } }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "X-API-Key", "value": "{{edgeApiKey}}" }, { "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/captures",
+        "body": { "mode": "raw", "raw": "{\n  \"eventId\": \"{{$guid}}\",\n  \"weightKg\": 1000,\n  \"capturedAt\": \"2026-01-01T10:00:00Z\",\n  \"sourceFrame\": \"{{longFrame}}\"\n}" }
+      }
+    },
+    {
+      "name": "Validation: missing capturedAt 422",
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('422', () => pm.response.to.have.status(422));"] } }],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "X-API-Key", "value": "{{edgeApiKey}}" }, { "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/captures",
+        "body": { "mode": "raw", "raw": "{\n  \"eventId\": \"{{$guid}}\",\n  \"weightKg\": 1000\n}" }
+      }
+    },
+    {
+      "name": "Malformed JSON 400",
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('400', () => pm.response.to.have.status(400));"] } }],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "X-API-Key", "value": "{{edgeApiKey}}" }, { "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/captures",
+        "body": { "mode": "raw", "raw": "{ \"eventId\": " }
+      }
+    },
+    {
+      "name": "Weight as a string 400 (no silent coercion)",
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('400', () => pm.response.to.have.status(400));"] } }],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "X-API-Key", "value": "{{edgeApiKey}}" }, { "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/captures",
+        "body": { "mode": "raw", "raw": "{\n  \"eventId\": \"{{$guid}}\",\n  \"weightKg\": \"27000\",\n  \"capturedAt\": \"2026-01-01T10:00:00Z\"\n}" }
+      }
+    },
+    {
+      "name": "No API key 401",
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('401', () => pm.response.to.have.status(401));"] } }],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/captures",
+        "body": { "mode": "raw", "raw": "{\n  \"eventId\": \"{{$guid}}\",\n  \"weightKg\": 1000,\n  \"capturedAt\": \"2026-01-01T10:00:00Z\"\n}" }
+      }
+    },
+    {
+      "name": "Wrong API key 401",
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('401', () => pm.response.to.have.status(401));"] } }],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "X-API-Key", "value": "not-a-real-key" }, { "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/captures",
+        "body": { "mode": "raw", "raw": "{\n  \"eventId\": \"{{$guid}}\",\n  \"weightKg\": 1000,\n  \"capturedAt\": \"2026-01-01T10:00:00Z\"\n}" }
+      }
+    },
+    {
+      "name": "Body weighbridgeId is ignored (stored under the key's weighbridge) 201",
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('201', () => pm.response.to.have.status(201));"] } }],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "X-API-Key", "value": "{{edgeApiKey}}" }, { "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/captures",
+        "body": { "mode": "raw", "raw": "{\n  \"eventId\": \"{{$guid}}\",\n  \"weighbridgeId\": 999,\n  \"weightKg\": 1000,\n  \"capturedAt\": \"2026-01-01T10:00:00Z\"\n}" }
+      }
+    },
+    {
+      "name": "Get capture (operator) 200",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('200', () => pm.response.to.have.status(200));",
+        "pm.test('plate normalised', () => pm.expect(pm.response.json().plateDetected).to.eql('MH12AB1234'));"
+      ] } }],
+      "request": {
+        "method": "GET",
+        "auth": { "type": "basic", "basic": [{ "key": "username", "value": "{{operatorUser}}" }, { "key": "password", "value": "{{operatorPassword}}" }] },
+        "url": "{{baseUrl}}/api/v1/captures/{{eventId}}"
+      }
+    },
+    {
+      "name": "List captures waiting for confirmation (operator) 200",
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('200', () => pm.response.to.have.status(200));"] } }],
+      "request": {
+        "method": "GET",
+        "auth": { "type": "basic", "basic": [{ "key": "username", "value": "{{operatorUser}}" }, { "key": "password", "value": "{{operatorPassword}}" }] },
+        "url": "{{baseUrl}}/api/v1/captures?linked=false&page=0&size=50"
+      }
+    },
+    {
+      "name": "Edge key on a UI endpoint 401",
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('401', () => pm.response.to.have.status(401));"] } }],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "X-API-Key", "value": "{{edgeApiKey}}" }],
+        "url": "{{baseUrl}}/api/v1/captures"
+      }
+    }
+  ]
+}

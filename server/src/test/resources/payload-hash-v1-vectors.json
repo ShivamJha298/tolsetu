@@ -1,0 +1,42 @@
+{
+  "version": "v1",
+  "note": "canonical and sha256 were computed with printf and sha256sum, independent of the Java code. Changing any value changes the contract: add a v2 instead.",
+  "vectors": [
+    {
+      "name": "full, offset input, sub-millisecond input, unnormalised plate, 2-digit confidence",
+      "input": {"weighbridgeId": 1, "weightKg": 27000, "capturedAt": "2026-01-01T15:30:00.123987+05:30", "plateDetected": "mh-12 ab 1234", "plateConfidence": "0.87", "sourceFrame": "TEST-FRAME-1"},
+      "canonical": "v1\nweighbridge_id=1\nweight_kg=27000\ncaptured_at=2026-01-01T10:00:00.123Z\nplate_detected=MH12AB1234\nplate_confidence=0.870\nsource_frame=544553542d4652414d452d31\n",
+      "sha256": "8ca1a8e57a4657dd436288c6fdefd8b404c6fdc106b2dbb569768941a26f7b28"
+    },
+    {
+      "name": "minimal: every nullable field null",
+      "input": {"weighbridgeId": 1, "weightKg": 12000, "capturedAt": "2026-01-01T00:00:00Z", "plateDetected": null, "plateConfidence": null, "sourceFrame": null},
+      "canonical": "v1\nweighbridge_id=1\nweight_kg=12000\ncaptured_at=2026-01-01T00:00:00.000Z\nplate_detected=~\nplate_confidence=~\nsource_frame=~\n",
+      "sha256": "4f55549885d0ff6813d144001ec111a559c362643612e96441ebeee1b4833622"
+    },
+    {
+      "name": "same facts, other weighbridge",
+      "input": {"weighbridgeId": 2, "weightKg": 27000, "capturedAt": "2026-01-01T10:00:00.123Z", "plateDetected": "MH12AB1234", "plateConfidence": "0.870", "sourceFrame": "TEST-FRAME-1"},
+      "canonical": "v1\nweighbridge_id=2\nweight_kg=27000\ncaptured_at=2026-01-01T10:00:00.123Z\nplate_detected=MH12AB1234\nplate_confidence=0.870\nsource_frame=544553542d4652414d452d31\n",
+      "sha256": "624eeb78600660062e64367a321cd02276d51668d1660345812cfcdbc5ccd185"
+    },
+    {
+      "name": "frame containing a newline and a field name cannot forge a line (hex encoded); .999 truncates, never rounds up",
+      "input": {"weighbridgeId": 1, "weightKg": 5000, "capturedAt": "2026-06-30T18:29:59.9999Z", "plateDetected": null, "plateConfidence": null, "sourceFrame": "x\nweight_kg=1"},
+      "canonical": "v1\nweighbridge_id=1\nweight_kg=5000\ncaptured_at=2026-06-30T18:29:59.999Z\nplate_detected=~\nplate_confidence=~\nsource_frame=780a7765696768745f6b673d31\n",
+      "sha256": "c16b96e31f43111dc1012dd57ca16f8d5aa02258b0c8e7ad41a9483424a6e823"
+    },
+    {
+      "name": "maximum weight, confidence 1, non-ASCII frame (UTF-8 bytes)",
+      "input": {"weighbridgeId": 1, "weightKg": 200000, "capturedAt": "2026-12-31T23:59:59Z", "plateDetected": "KA01AB1234", "plateConfidence": "1", "sourceFrame": "café"},
+      "canonical": "v1\nweighbridge_id=1\nweight_kg=200000\ncaptured_at=2026-12-31T23:59:59.000Z\nplate_detected=KA01AB1234\nplate_confidence=1.000\nsource_frame=636166c3a9\n",
+      "sha256": "200b9eb92ac610c61da09f63cf347a9cefd8abbc4b6899172f6c0ece4f8e5d09"
+    },
+    {
+      "name": "minimum weight, confidence 0, earliest allowed time",
+      "input": {"weighbridgeId": 1, "weightKg": 1, "capturedAt": "2000-01-01T00:00:00Z", "plateDetected": null, "plateConfidence": "0", "sourceFrame": null},
+      "canonical": "v1\nweighbridge_id=1\nweight_kg=1\ncaptured_at=2000-01-01T00:00:00.000Z\nplate_detected=~\nplate_confidence=0.000\nsource_frame=~\n",
+      "sha256": "67f251c1a1807897c25947879710049006419b86fd5e9ff86aa22a1842a14fd7"
+    }
+  ]
+}
