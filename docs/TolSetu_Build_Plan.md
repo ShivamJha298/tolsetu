@@ -58,7 +58,7 @@ IP camera --LAN snapshot/RTSP--> EDGE AGENT (cabin PC) -- local H2 outbox
 
 ## 5. Data model (Flyway `V1__init.sql`)
 
-Authoritative files: `docs/schema/V1__init.sql` and `docs/schema/V1_smoke_test.sql`. Tested on PostgreSQL 16 (8 expected rejections fire, net weight = 15000); re-run on 18 through Testcontainers in Phase 2.
+Authoritative files: `docs/schema/V1__init.sql` and `docs/schema/V1_smoke_test.sql`. Verified on PostgreSQL 18 through Testcontainers (`V1SchemaSmokeTest`): all 14 expected rejections fire, net weight = 15000, and the migration is byte-identical to the docs copy. V1 is never edited; later changes go in V2 and above.
 
 Design rules:
 - `weight_capture` rows are immutable facts (a trigger rejects edits and deletes; only `photo_key` may be set later). `source_frame` is nullable until Phase 4.
@@ -183,7 +183,12 @@ Open risks (none verified yet, treat as to-do):
 Schema rules settled after the second review:
 - Plate correction: `vehicle_no` may be edited while a ticket is OPEN or CLOSED, with a mandatory `audit_log` row written by the app. Never when CANCELLED. Weights are never edited.
 - Cancelling a ticket permanently consumes its linked captures (`capture_id` is UNIQUE, links freeze). Use cancel only for stale or abandoned tickets, not for plate mistakes.
-- `audit_log` is append-only (trigger). Reports must filter `ticket_summary` by status; CANCELLED rows still show a net weight.
+- `audit_log` is append-only (trigger). Reports must still filter `ticket_summary` by status. From V2 the view's `net_weight_kg` is NULL unless the ticket is CLOSED, so cancelled tickets cannot leak a net weight into billing reports (first and second weights stay visible).
 - `weight_kg` is capped at 200000 as a backstop. The API must reject out-of-range values with 422 and the edge must park such events instead of retrying forever.
-- `payload_hash` canonical form is defined at the start of Phase 2, before either side computes a hash: exact field list and order, integer formatting, ISO-8601 UTC timestamps with fixed precision. Golden files in both projects pin it.
+- `payload_hash` is computed by the server only; the edge sends no hash. Its canonical form (exact field list and order, integer formatting, ISO-8601 UTC timestamps with fixed millisecond precision) is defined in `docs/payload-hash-v1.md` before any hash code, and a golden file in the server pins it. `received_at` and `photo_key` are not hashed. The capture JSON contract is still pinned by golden files in both projects (Phase 3).
 - The link guard locks the ticket row (`FOR SHARE`); Phase 2 adds a concurrent cancel-versus-link test.
+
+Carry-forward to Phase 3 (edge outbox):
+- Server responses to `POST /api/v1/captures`: 2xx means done. 401 and 403 mean a key problem: alert, keep the row, retry later. 5xx and network errors: retry with backoff.
+- A 409 (same event id, different payload) is a **dead letter**: alert, keep the row, never retry it forever. The same applies to 422 (the edge must park an event the server will never accept).
+- The heartbeat reports the edge clock offset, so a wrong cabin PC clock is visible on the server (`captured_at` comes from that clock).

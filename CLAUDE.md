@@ -23,7 +23,7 @@ Windows: .\gradlew.bat ... Docker must be running for server tests (Testcontaine
 - audit_log is append-only (DB trigger).
 - Net weight is derived from linked captures (ticket_summary view), never stored.
 - Stability: Reading.at drives window logic; the injected Clock is used only by tick() for staleness. After CAPTURED, even across FAULT or restart, require a sustained return to empty before re-arming.
-- Schema source of truth: docs/schema/V1__init.sql.
+- Schema source of truth: the Flyway migrations in server/src/main/resources/db/migration. docs/schema/V1__init.sql is the V1 copy (a test pins them byte-for-byte). V1 is never edited; changes go in V2 and later.
 - Never write to the weight indicator.
 - The indicator's frame format is UNKNOWN until real samples exist. Do not invent it.
 
