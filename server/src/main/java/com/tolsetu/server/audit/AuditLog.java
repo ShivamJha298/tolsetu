@@ -9,7 +9,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
-/** Append-only (a DB trigger rejects update and delete). Mapping only in Phase 2a. */
+/** Append-only (a DB trigger rejects update and delete). Rows are written only through AuditService. */
 @Entity
 @Table(name = "audit_log")
 public class AuditLog {
@@ -40,6 +40,19 @@ public class AuditLog {
 	private Instant at;
 
 	protected AuditLog() {
+	}
+
+	static AuditLog of(long ticketId, String action, String oldValue, String newValue, String reason, String actor,
+			Instant at) {
+		AuditLog row = new AuditLog();
+		row.ticketId = ticketId;
+		row.action = action;
+		row.oldValue = oldValue;
+		row.newValue = newValue;
+		row.reason = reason;
+		row.actor = actor;
+		row.at = at;
+		return row;
 	}
 
 	public Long getId() {

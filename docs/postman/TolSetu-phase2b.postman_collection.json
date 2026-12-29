@@ -1,0 +1,275 @@
+{
+  "info": {
+    "name": "TolSetu server, Phase 2b (tickets)",
+    "description": "Run against bootRun with the dev profile, after the 2a collection works. Set edgeApiKey (TOLSETU_DEV_EDGE_KEY), operatorPassword (TOLSETU_OPERATOR_PASSWORD) and adminPassword (TOLSETU_ADMIN_PASSWORD) as current values in your own Postman environment; never commit them. Run the requests in order: the setup requests create two fresh captures for a fresh plate, and later requests reuse the stored ids.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "edgeApiKey", "value": "", "type": "secret" },
+    { "key": "operatorUser", "value": "operator" },
+    { "key": "operatorPassword", "value": "", "type": "secret" },
+    { "key": "adminUser", "value": "admin" },
+    { "key": "adminPassword", "value": "", "type": "secret" },
+    { "key": "plate", "value": "" },
+    { "key": "firstEventId", "value": "" },
+    { "key": "secondEventId", "value": "" },
+    { "key": "ticketId", "value": "" },
+    { "key": "ticketVersion", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Setup: first capture (empty truck, 12000 kg) 201",
+      "event": [
+        { "listen": "prerequest", "script": { "exec": [
+          "pm.collectionVariables.set('firstEventId', pm.variables.replaceIn('{{$guid}}'));",
+          "pm.collectionVariables.set('secondEventId', pm.variables.replaceIn('{{$guid}}'));",
+          "pm.collectionVariables.set('plate', 'MH12AB' + (1000 + Math.floor(Math.random() * 9000)));"
+        ] } },
+        { "listen": "test", "script": { "exec": ["pm.test('201', () => pm.response.to.have.status(201));"] } }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "X-API-Key", "value": "{{edgeApiKey}}" }, { "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/captures",
+        "body": { "mode": "raw", "raw": "{\n  \"eventId\": \"{{firstEventId}}\",\n  \"weightKg\": 12000,\n  \"capturedAt\": \"2026-01-01T10:00:00.000Z\",\n  \"sourceFrame\": \"POSTMAN-1\"\n}" }
+      }
+    },
+    {
+      "name": "Setup: second capture (loaded truck, 27000 kg) 201",
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('201', () => pm.response.to.have.status(201));"] } }],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "X-API-Key", "value": "{{edgeApiKey}}" }, { "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/captures",
+        "body": { "mode": "raw", "raw": "{\n  \"eventId\": \"{{secondEventId}}\",\n  \"weightKg\": 27000,\n  \"capturedAt\": \"2026-01-01T10:30:00.000Z\",\n  \"sourceFrame\": \"POSTMAN-2\"\n}" }
+      }
+    },
+    {
+      "name": "Confirm first capture 201 (opens the ticket)",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('201', () => pm.response.to.have.status(201));",
+        "const t = pm.response.json();",
+        "pm.test('OPEN with one capture and no net weight', () => { pm.expect(t.status).to.eql('OPEN'); pm.expect(t.captures.length).to.eql(1); pm.expect(t.netWeightKg).to.eql(null); });",
+        "pm.collectionVariables.set('ticketId', t.id);",
+        "pm.collectionVariables.set('ticketVersion', t.version);"
+      ] } }],
+      "request": {
+        "method": "POST",
+        "auth": { "type": "basic", "basic": [{ "key": "username", "value": "{{operatorUser}}" }, { "key": "password", "value": "{{operatorPassword}}" }] },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/captures/{{firstEventId}}/confirm",
+        "body": { "mode": "raw", "raw": "{ \"vehicleNo\": \"{{plate}}\" }" }
+      }
+    },
+    {
+      "name": "Confirm first capture again 200 (idempotent)",
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('200 repeat', () => pm.response.to.have.status(200));"] } }],
+      "request": {
+        "method": "POST",
+        "auth": { "type": "basic", "basic": [{ "key": "username", "value": "{{operatorUser}}" }, { "key": "password", "value": "{{operatorPassword}}" }] },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/captures/{{firstEventId}}/confirm",
+        "body": { "mode": "raw", "raw": "{ \"vehicleNo\": \"{{plate}}\" }" }
+      }
+    },
+    {
+      "name": "Confirm first capture for another plate 409",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('409', () => pm.response.to.have.status(409));",
+        "pm.test('type', () => pm.expect(pm.response.json().type).to.eql('urn:tolsetu:problem:capture-already-linked'));"
+      ] } }],
+      "request": {
+        "method": "POST",
+        "auth": { "type": "basic", "basic": [{ "key": "username", "value": "{{operatorUser}}" }, { "key": "password", "value": "{{operatorPassword}}" }] },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/captures/{{firstEventId}}/confirm",
+        "body": { "mode": "raw", "raw": "{ \"vehicleNo\": \"ZZ99ZZ9999\" }" }
+      }
+    },
+    {
+      "name": "Confirm with a bad plate 422",
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('422', () => pm.response.to.have.status(422));"] } }],
+      "request": {
+        "method": "POST",
+        "auth": { "type": "basic", "basic": [{ "key": "username", "value": "{{operatorUser}}" }, { "key": "password", "value": "{{operatorPassword}}" }] },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/captures/{{secondEventId}}/confirm",
+        "body": { "mode": "raw", "raw": "{ \"vehicleNo\": \"ABC\" }" }
+      }
+    },
+    {
+      "name": "Confirm second capture 201 (closes the ticket, net 15000)",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('201', () => pm.response.to.have.status(201));",
+        "const t = pm.response.json();",
+        "pm.test('CLOSED with net 15000', () => { pm.expect(t.status).to.eql('CLOSED'); pm.expect(t.netWeightKg).to.eql(15000); });",
+        "pm.collectionVariables.set('ticketVersion', t.version);"
+      ] } }],
+      "request": {
+        "method": "POST",
+        "auth": { "type": "basic", "basic": [{ "key": "username", "value": "{{operatorUser}}" }, { "key": "password", "value": "{{operatorPassword}}" }] },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/captures/{{secondEventId}}/confirm",
+        "body": { "mode": "raw", "raw": "{ \"vehicleNo\": \"{{plate}}\" }" }
+      }
+    },
+    {
+      "name": "Confirm an unknown capture 404",
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('404', () => pm.response.to.have.status(404));"] } }],
+      "request": {
+        "method": "POST",
+        "auth": { "type": "basic", "basic": [{ "key": "username", "value": "{{operatorUser}}" }, { "key": "password", "value": "{{operatorPassword}}" }] },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/captures/00000000-0000-4000-8000-000000000000/confirm",
+        "body": { "mode": "raw", "raw": "{ \"vehicleNo\": \"MH12AB1234\" }" }
+      }
+    },
+    {
+      "name": "Confirm with the edge key 401",
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('401', () => pm.response.to.have.status(401));"] } }],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "X-API-Key", "value": "{{edgeApiKey}}" }, { "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/captures/{{firstEventId}}/confirm",
+        "body": { "mode": "raw", "raw": "{ \"vehicleNo\": \"{{plate}}\" }" }
+      }
+    },
+    {
+      "name": "List tickets (by vehicle, Asia/Kolkata days) 200",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('200', () => pm.response.to.have.status(200));",
+        "pm.test('our ticket is there', () => pm.expect(pm.response.json().items.map(i => i.id)).to.include(Number(pm.collectionVariables.get('ticketId'))));"
+      ] } }],
+      "request": {
+        "method": "GET",
+        "auth": { "type": "basic", "basic": [{ "key": "username", "value": "{{operatorUser}}" }, { "key": "password", "value": "{{operatorPassword}}" }] },
+        "url": { "raw": "{{baseUrl}}/api/v1/tickets?vehicle={{plate}}&from=2026-01-01&to=2026-01-02&sort=openedAt,desc", "host": ["{{baseUrl}}"], "path": ["api", "v1", "tickets"], "query": [{ "key": "vehicle", "value": "{{plate}}" }, { "key": "from", "value": "2026-01-01" }, { "key": "to", "value": "2026-01-02" }, { "key": "sort", "value": "openedAt,desc" }] }
+      }
+    },
+    {
+      "name": "List tickets with a sort that is not allowed 422",
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('422', () => pm.response.to.have.status(422));"] } }],
+      "request": {
+        "method": "GET",
+        "auth": { "type": "basic", "basic": [{ "key": "username", "value": "{{operatorUser}}" }, { "key": "password", "value": "{{operatorPassword}}" }] },
+        "url": "{{baseUrl}}/api/v1/tickets?sort=password"
+      }
+    },
+    {
+      "name": "Ticket detail 200",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('200', () => pm.response.to.have.status(200));",
+        "pm.test('two captures, in order', () => { const c = pm.response.json().captures; pm.expect(c.map(x => x.seq)).to.eql([1, 2]); });"
+      ] } }],
+      "request": {
+        "method": "GET",
+        "auth": { "type": "basic", "basic": [{ "key": "username", "value": "{{operatorUser}}" }, { "key": "password", "value": "{{operatorPassword}}" }] },
+        "url": "{{baseUrl}}/api/v1/tickets/{{ticketId}}"
+      }
+    },
+    {
+      "name": "Correct the plate 200 (audited)",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('200', () => pm.response.to.have.status(200));",
+        "const t = pm.response.json();",
+        "pm.test('audit row', () => { pm.expect(t.audit.length).to.eql(1); pm.expect(t.audit[0].action).to.eql('VEHICLE_CORRECTED'); pm.expect(t.audit[0].actor).to.eql('operator'); });",
+        "pm.collectionVariables.set('ticketVersion', t.version);"
+      ] } }],
+      "request": {
+        "method": "PATCH",
+        "auth": { "type": "basic", "basic": [{ "key": "username", "value": "{{operatorUser}}" }, { "key": "password", "value": "{{operatorPassword}}" }] },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/tickets/{{ticketId}}/vehicle",
+        "body": { "mode": "raw", "raw": "{ \"vehicleNo\": \"MH12CD5678\", \"reason\": \"typed wrongly at the gate\", \"version\": {{ticketVersion}} }" }
+      }
+    },
+    {
+      "name": "Correct the plate with a stale version 409",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('409', () => pm.response.to.have.status(409));",
+        "pm.test('type', () => pm.expect(pm.response.json().type).to.eql('urn:tolsetu:problem:ticket-version-conflict'));"
+      ] } }],
+      "request": {
+        "method": "PATCH",
+        "auth": { "type": "basic", "basic": [{ "key": "username", "value": "{{operatorUser}}" }, { "key": "password", "value": "{{operatorPassword}}" }] },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/tickets/{{ticketId}}/vehicle",
+        "body": { "mode": "raw", "raw": "{ \"vehicleNo\": \"MH12EF9999\", \"reason\": \"stale\", \"version\": 0 }" }
+      }
+    },
+    {
+      "name": "Stale report as operator 403",
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('403', () => pm.response.to.have.status(403));"] } }],
+      "request": {
+        "method": "GET",
+        "auth": { "type": "basic", "basic": [{ "key": "username", "value": "{{operatorUser}}" }, { "key": "password", "value": "{{operatorPassword}}" }] },
+        "url": "{{baseUrl}}/api/v1/tickets/stale"
+      }
+    },
+    {
+      "name": "Stale report as admin 200 (report only)",
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('200', () => pm.response.to.have.status(200));"] } }],
+      "request": {
+        "method": "GET",
+        "auth": { "type": "basic", "basic": [{ "key": "username", "value": "{{adminUser}}" }, { "key": "password", "value": "{{adminPassword}}" }] },
+        "url": "{{baseUrl}}/api/v1/tickets/stale?olderThan=PT12H"
+      }
+    },
+    {
+      "name": "Cancel as operator 403",
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('403', () => pm.response.to.have.status(403));"] } }],
+      "request": {
+        "method": "POST",
+        "auth": { "type": "basic", "basic": [{ "key": "username", "value": "{{operatorUser}}" }, { "key": "password", "value": "{{operatorPassword}}" }] },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/tickets/{{ticketId}}/cancel",
+        "body": { "mode": "raw", "raw": "{ \"reason\": \"not allowed\", \"version\": {{ticketVersion}} }" }
+      }
+    },
+    {
+      "name": "Cancel as admin 200 (closed_at kept, audited)",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('200', () => pm.response.to.have.status(200));",
+        "const t = pm.response.json();",
+        "pm.test('CANCELLED, closedAt kept, no net weight', () => { pm.expect(t.status).to.eql('CANCELLED'); pm.expect(t.closedAt).to.not.eql(null); pm.expect(t.netWeightKg).to.eql(null); });",
+        "pm.collectionVariables.set('ticketVersion', t.version);"
+      ] } }],
+      "request": {
+        "method": "POST",
+        "auth": { "type": "basic", "basic": [{ "key": "username", "value": "{{adminUser}}" }, { "key": "password", "value": "{{adminPassword}}" }] },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/tickets/{{ticketId}}/cancel",
+        "body": { "mode": "raw", "raw": "{ \"reason\": \"billing error\", \"version\": {{ticketVersion}} }" }
+      }
+    },
+    {
+      "name": "Cancel again 409",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('409', () => pm.response.to.have.status(409));",
+        "pm.test('type', () => pm.expect(pm.response.json().type).to.eql('urn:tolsetu:problem:ticket-already-cancelled'));"
+      ] } }],
+      "request": {
+        "method": "POST",
+        "auth": { "type": "basic", "basic": [{ "key": "username", "value": "{{adminUser}}" }, { "key": "password", "value": "{{adminPassword}}" }] },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/tickets/{{ticketId}}/cancel",
+        "body": { "mode": "raw", "raw": "{ \"reason\": \"again\", \"version\": {{ticketVersion}} }" }
+      }
+    },
+    {
+      "name": "Confirm a capture of the cancelled ticket 409 (consumed)",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('409', () => pm.response.to.have.status(409));",
+        "pm.test('type', () => pm.expect(pm.response.json().type).to.eql('urn:tolsetu:problem:capture-consumed'));"
+      ] } }],
+      "request": {
+        "method": "POST",
+        "auth": { "type": "basic", "basic": [{ "key": "username", "value": "{{operatorUser}}" }, { "key": "password", "value": "{{operatorPassword}}" }] },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/captures/{{firstEventId}}/confirm",
+        "body": { "mode": "raw", "raw": "{ \"vehicleNo\": \"{{plate}}\" }" }
+      }
+    }
+  ]
+}

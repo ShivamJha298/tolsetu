@@ -2,7 +2,7 @@
 
 A Dharam Kanta (truck weighbridge) logging system. It reads the weight from a digital weight indicator, records each truck's two weighings (empty and loaded, in either order), pairs them into a ticket with a net weight, and keeps an audited record. Plan: [docs/TolSetu_Build_Plan.md](docs/TolSetu_Build_Plan.md). Decisions: [docs/adr](docs/adr).
 
-Status: Phase 1 (edge stability detector) and Phase 2a (server capture ingestion) are built. Ticket pairing (2b), the edge-to-server outbox (3), real hardware (4), camera (5) and the UI (6) are not.
+Status: Phase 1 (edge stability detector), Phase 2a (server capture ingestion) and Phase 2b (ticket pairing, plate correction, cancel, stale report) are built. The edge-to-server outbox (3), real hardware (4), camera (5) and the UI (6) are not.
 
 ## Architecture
 
@@ -46,6 +46,20 @@ cd edge-agent; .\gradlew.bat build
 ```
 
 `build` runs the tests, the ArchUnit architecture rules, `spotlessCheck` and the JaCoCo coverage gate. `.\gradlew.bat spotlessApply` fixes formatting. Reports: `build/reports/tests` and `build/reports/jacoco`.
+
+## API (server, `/api/v1`)
+
+| Endpoint | Who | What |
+|---|---|---|
+| `POST /captures` | edge key | Idempotent capture ingestion: 201 new, 200 repeat, 409 same event id with other content. |
+| `GET /captures`, `GET /captures/{eventId}` | operator, admin | Read captures (`linked=false` lists those waiting for a plate). |
+| `POST /captures/{eventId}/confirm` | operator, admin | Pair a capture into a ticket by plate: 201 when linked, 200 when already confirmed for the same plate. The first capture opens the ticket, the second closes it ([ADR 0004](docs/adr/0004-ticket-pairing-concurrency.md)). |
+| `GET /tickets`, `GET /tickets/{id}` | operator, admin | List (dates are Asia/Kolkata days, filters `vehicle`, `status`, sort whitelist, page size at most 100) and detail with captures and audit rows. Net weight only for CLOSED tickets. |
+| `PATCH /tickets/{id}/vehicle` | operator, admin | Correct the plate of an OPEN or CLOSED ticket; needs `reason` and the `version` you saw; writes an audit row. |
+| `POST /tickets/{id}/cancel` | admin | Cancel an OPEN or CLOSED ticket (needs `reason` and `version`; the captures are consumed for good). |
+| `GET /tickets/stale?olderThan=PT12H` | admin | Report OPEN tickets older than the given age (default `tolsetu.tickets.stale-after`, 24 hours). Reports only; nothing is cancelled. |
+
+Postman: [docs/postman](docs/postman). No endpoint can change a weight.
 
 ## Environment variables
 
