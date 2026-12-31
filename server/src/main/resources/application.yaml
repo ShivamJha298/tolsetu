@@ -27,6 +27,9 @@ tolsetu:
       # Interim logins until Phase 6. Passwords come only from the environment; a blank password means no such user.
       operator-password: ${TOLSETU_OPERATOR_PASSWORD:}
       admin-password: ${TOLSETU_ADMIN_PASSWORD:}
+  tickets:
+    # OPEN tickets older than this are listed by GET /api/v1/tickets/stale (report only; nothing is cancelled)
+    stale-after: PT24H
 
 management:
   endpoints:

@@ -113,6 +113,9 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 	/** Safety net for database errors that validation should have caught. Never a 500 for a constraint violation. */
 	@ExceptionHandler(DataAccessException.class)
 	ResponseEntity<Object> handleDataAccess(DataAccessException ex, WebRequest request) {
+		if (SqlErrors.isConcurrencyFailure(ex)) {
+			return concurrentUpdate(ex, request);
+		}
 		String sqlState = sqlStateOf(ex);
 		if (sqlState != null && (sqlState.startsWith("23") || sqlState.startsWith("22") || sqlState.equals("P0001"))) {
 			log.error("{} unhandled database rule violation, SQLState {} (a validation gap): {}", SAFETY_NET_MARKER,
@@ -133,7 +136,18 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 		if (ex instanceof AccessDeniedException || ex instanceof AuthenticationException) {
 			throw ex;
 		}
+		if (SqlErrors.isConcurrencyFailure(ex)) {
+			return concurrentUpdate(ex, request);
+		}
 		return internalError(ex, request);
+	}
+
+	/** A deadlock or serialization failure that was not retried (or surfaced at commit): the caller may send it again. */
+	private ResponseEntity<Object> concurrentUpdate(Exception ex, WebRequest request) {
+		log.warn("Concurrent update lost a race (SQLState {})", SqlErrors.state(ex));
+		ProblemDetail problem = Problems.of(HttpStatus.CONFLICT, "concurrent-update",
+				Problems.titleOf(HttpStatus.CONFLICT), "The request lost a race with another update; send it again");
+		return handleExceptionInternal(ex, problem, new HttpHeaders(), HttpStatus.CONFLICT, request);
 	}
 
 	private ResponseEntity<Object> internalError(Exception ex, WebRequest request) {

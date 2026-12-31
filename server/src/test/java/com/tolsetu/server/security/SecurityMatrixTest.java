@@ -4,17 +4,24 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.ApplicationContext;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 import com.tolsetu.server.support.ApiTest;
 import com.tolsetu.server.support.ApiTestSupport;
@@ -118,6 +125,86 @@ class SecurityMatrixTest extends ApiTestSupport {
 		assertThat(user.getPassword()).isNotEqualTo("s3cret-operator").startsWith("{bcrypt}");
 		assertThat(user.getAuthorities()).extracting(Object::toString).containsExactly("ROLE_OPERATOR");
 		assertThat(props.toString()).doesNotContain("s3cret");
+	}
+
+	// ---- every endpoint, and a guard that no endpoint can be added without being listed here
+
+	private enum Access {
+		EDGE, USERS, ADMIN_ONLY
+	}
+
+	private record Endpoint(String key, Access access, Supplier<MockHttpServletRequestBuilder> request) {
+	}
+
+	private static MockHttpServletRequestBuilder withJson(MockHttpServletRequestBuilder builder, String body) {
+		return builder.contentType(MediaType.APPLICATION_JSON).content(body);
+	}
+
+	private List<Endpoint> endpoints() {
+		String missingCapture = "/api/v1/captures/" + UUID.randomUUID();
+		return List.of(
+				new Endpoint("POST /api/v1/captures", Access.EDGE,
+						() -> withJson(post("/api/v1/captures"), json(UUID.randomUUID()))),
+				new Endpoint("GET /api/v1/captures", Access.USERS, () -> get("/api/v1/captures")),
+				new Endpoint("GET /api/v1/captures/{eventId}", Access.USERS, () -> get(missingCapture)),
+				new Endpoint("POST /api/v1/captures/{eventId}/confirm", Access.USERS,
+						() -> withJson(post(missingCapture + "/confirm"), "{\"vehicleNo\":\"MH12AB1234\"}")),
+				new Endpoint("GET /api/v1/tickets", Access.USERS, () -> get("/api/v1/tickets")),
+				new Endpoint("GET /api/v1/tickets/stale", Access.ADMIN_ONLY, () -> get("/api/v1/tickets/stale")),
+				new Endpoint("GET /api/v1/tickets/{id}", Access.USERS, () -> get("/api/v1/tickets/999999")),
+				new Endpoint("PATCH /api/v1/tickets/{id}/vehicle", Access.USERS,
+						() -> withJson(patch("/api/v1/tickets/999999/vehicle"),
+								"{\"vehicleNo\":\"MH12AB1234\",\"reason\":\"x\",\"version\":0}")),
+				new Endpoint("POST /api/v1/tickets/{id}/cancel", Access.ADMIN_ONLY,
+						() -> withJson(post("/api/v1/tickets/999999/cancel"), "{\"reason\":\"x\",\"version\":0}")));
+	}
+
+	@Test
+	void everyEndpointAgainstEveryKindOfCaller() throws Exception {
+		for (Endpoint endpoint : endpoints()) {
+			String what = endpoint.key();
+			assertThat(status(endpoint.request().get(), Caller.NONE)).as(what + " anonymous").isEqualTo(401);
+			assertThat(status(endpoint.request().get(), Caller.WRONG_PASSWORD)).as(what + " wrong password")
+				.isEqualTo(401);
+			assertThat(status(endpoint.request().get(), Caller.UNKNOWN_USER)).as(what + " unknown user").isEqualTo(401);
+			switch (endpoint.access()) {
+				case EDGE -> {
+					assertThat(status(endpoint.request().get(), Caller.OPERATOR)).as(what + " operator").isEqualTo(401);
+					assertThat(status(endpoint.request().get(), Caller.ADMIN)).as(what + " admin").isEqualTo(401);
+					assertThat(status(endpoint.request().get(), Caller.EDGE_KEY)).as(what + " edge key").isEqualTo(201);
+				}
+				case USERS -> {
+					assertThat(status(endpoint.request().get(), Caller.EDGE_KEY)).as(what + " edge key").isEqualTo(401);
+					assertThat(status(endpoint.request().get(), Caller.OPERATOR)).as(what + " operator").isNotIn(401, 403);
+					assertThat(status(endpoint.request().get(), Caller.ADMIN)).as(what + " admin").isNotIn(401, 403);
+				}
+				case ADMIN_ONLY -> {
+					assertThat(status(endpoint.request().get(), Caller.EDGE_KEY)).as(what + " edge key").isEqualTo(401);
+					assertThat(status(endpoint.request().get(), Caller.OPERATOR)).as(what + " operator").isEqualTo(403);
+					assertThat(status(endpoint.request().get(), Caller.ADMIN)).as(what + " admin").isNotIn(401, 403);
+				}
+			}
+		}
+	}
+
+	@Autowired
+	@Qualifier("requestMappingHandlerMapping")
+	RequestMappingHandlerMapping handlerMapping;
+
+	/** A new endpoint that is not in the matrix above fails here, so its authorisation is never forgotten. */
+	@Test
+	void everyRegisteredApiEndpointIsInTheMatrix() {
+		Set<String> registered = new TreeSet<>();
+		handlerMapping.getHandlerMethods().keySet().forEach(info -> {
+			for (String pattern : info.getPathPatternsCondition().getPatternValues()) {
+				if (pattern.startsWith("/api/v1/") && !pattern.startsWith("/api/v1/test/")) {
+					info.getMethodsCondition().getMethods().forEach(method -> registered.add(method + " " + pattern));
+				}
+			}
+		});
+		Set<String> listed = new TreeSet<>();
+		endpoints().forEach(e -> listed.add(e.key()));
+		assertThat(registered).isNotEmpty().isEqualTo(listed);
 	}
 
 }

@@ -27,7 +27,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Three stateless filter chains, so an edge key and a user login can never be mixed up:
  * <ol>
  * <li>{@code POST /api/v1/captures}: only an edge device with a valid {@code X-API-Key}.</li>
- * <li>the rest of {@code /api/v1/**}: only HTTP Basic users with role OPERATOR or ADMIN (interim, until Phase 6).</li>
+ * <li>the rest of {@code /api/v1/**}: only HTTP Basic users with role OPERATOR or ADMIN (interim, until Phase 6). Cancel and the stale report are ADMIN only.</li>
  * <li>everything else: only {@code /actuator/health} is public; the rest is denied.</li>
  * </ol>
  * 401 and 403 are RFC 9457 problems.
@@ -57,7 +57,13 @@ class SecurityConfig {
 		http.securityMatcher("/api/v1/**")
 			.csrf(csrf -> csrf.disable())
 			.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-			.authorizeHttpRequests(auth -> auth.anyRequest().hasAnyRole("OPERATOR", "ADMIN"))
+			.authorizeHttpRequests(auth -> auth
+				.requestMatchers(HttpMethod.POST, "/api/v1/tickets/*/cancel")
+				.hasRole("ADMIN")
+				.requestMatchers(HttpMethod.GET, "/api/v1/tickets/stale")
+				.hasRole("ADMIN")
+				.anyRequest()
+				.hasAnyRole("OPERATOR", "ADMIN"))
 			.httpBasic(basic -> basic.authenticationEntryPoint(entryPoint))
 			.exceptionHandling(ex -> ex.authenticationEntryPoint(entryPoint)
 				.accessDeniedHandler(ProblemSecurityHandlers.accessDenied(mapper)));

@@ -12,7 +12,10 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 
-/** Mapping only in Phase 2a; the lifecycle (open, close, cancel, correct plate) arrives in 2b. */
+/**
+ * A weighing ticket. State changes go through the methods below only; the weights are never here (a ticket points
+ * at immutable captures and its net weight is derived by the ticket_summary view).
+ */
 @Entity
 @Table(name = "weighing_ticket")
 public class WeighingTicket {
@@ -45,6 +48,44 @@ public class WeighingTicket {
 	private long version;
 
 	protected WeighingTicket() {
+	}
+
+	static WeighingTicket open(long weighbridgeId, String vehicleNo, Instant openedAt) {
+		WeighingTicket ticket = new WeighingTicket();
+		ticket.weighbridgeId = weighbridgeId;
+		ticket.vehicleNo = vehicleNo;
+		ticket.status = TicketStatus.OPEN;
+		ticket.openedAt = openedAt;
+		return ticket;
+	}
+
+	/** OPEN to CLOSED; the caller has already linked the second capture. */
+	void close(Instant closedAt) {
+		requireStatus(TicketStatus.OPEN);
+		this.status = TicketStatus.CLOSED;
+		this.closedAt = closedAt;
+	}
+
+	/** OPEN or CLOSED to CANCELLED; a closed ticket keeps its closed_at. */
+	void cancel(Instant at) {
+		if (status == TicketStatus.CANCELLED) {
+			throw new IllegalStateException("ticket is already cancelled");
+		}
+		this.status = TicketStatus.CANCELLED;
+		this.cancelledAt = at;
+	}
+
+	void correctVehicle(String normalisedVehicleNo) {
+		if (status == TicketStatus.CANCELLED) {
+			throw new IllegalStateException("the vehicle of a cancelled ticket cannot change");
+		}
+		this.vehicleNo = normalisedVehicleNo;
+	}
+
+	private void requireStatus(TicketStatus expected) {
+		if (status != expected) {
+			throw new IllegalStateException("ticket is " + status + ", expected " + expected);
+		}
 	}
 
 	public Long getId() {
